@@ -1,0 +1,15 @@
+{
+  "publisher": "European Central Bank",
+  "title": "Euro foreign exchange reference rates (last 90 days)",
+  "source_url": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml",
+  "source_page": "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+  "retrieved_utc": "2026-11-30T08:49:21.1340622Z",
+  "filename": "eurofxref-hist-90d.xml",
+  "bytes": 70573,
+  "sha256": "BCCA89FF638AEBB161B8DA6158E7095891436C1AC74E74070529D4810B29C0D6",
+  "first_observation": "2026-08-31",
+  "last_observation": "2026-11-27",
+  "observation_days": 65,
+  "rate_records": 1885,
+  "purpose": "Public financial reference file for encrypted archival and recovery; not client transaction records or benchmark timing data."
+}

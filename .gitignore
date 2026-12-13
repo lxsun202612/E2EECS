@@ -1,0 +1,45 @@
+# Environments, secrets and local state
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.idea/
+.vscode/
+.DS_Store
+.env*
+*.key
+*.pem
+*.p12
+*.sqlite*
+*.db
+*.log
+*.zip
+*.tar.gz
+
+# Generated outputs
+/results*/
+/result/
+/output/
+*.csv
+*.json
+*.jsonl
+*.pdf
+*.png
+*.svg
+
+# Only the checked-in inputs and gzip parts are distributed.
+/data/*
+!/data/inputs.json
+!/data/packs/
+!/data/packs/*/
+!/data/packs/*/*.gz
+!/data/business_samples/
+!/data/processed/
+!/data/business_samples/ecb_reference_rates/2026-11-27/source_manifest.json
+!/data/processed/dataset_statistics.csv
+!/data/processed/DB[123]_pairs.csv
+!/data/processed/search_controlled/DB3_search_fig5_fig6_pairs.csv
+!/data/processed/search_controlled/DB3_search_fig5_fig6_manifest.json
+/data/processed/*/
+!/data/processed/search_controlled/

@@ -1,0 +1,160 @@
+{
+  "business_samples/ecb_reference_rates/2026-11-27/eurofxref-hist-90d.xml": {
+    "size": 70573,
+    "sha256": "bcca89ff638aebb161b8da6158e7095891436c1ac74e74070529d4810b29c0d6",
+    "parts": []
+  },
+  "business_samples/ecb_reference_rates/2026-11-27/source_manifest.json": {
+    "size": 790,
+    "sha256": "ffdc6e09266e7fd22ee4acb98e45d16358e1e816e08c951e6ff824ed5d143544",
+    "parts": []
+  },
+  "processed/dataset_statistics.csv": {
+    "size": 138,
+    "sha256": "031a043701fae28f1fcffc79223e9153a2b49cadc463846b554944c77a2654b1",
+    "parts": []
+  },
+  "processed/DB1_pairs.csv": {
+    "size": 232099,
+    "sha256": "3e3db54cc2d3ff8b16b3a90bb9d6b0bdc6485ddc7d4c0eb8a4864b4baf7204e7",
+    "parts": []
+  },
+  "processed/DB2_pairs.csv": {
+    "size": 2349019,
+    "sha256": "d4fc3769809c23fb2d66ea8b838cd2b0f5899ce87036b04bdeba311d0c1bca88",
+    "parts": []
+  },
+  "processed/DB3_pairs.csv": {
+    "size": 24353523,
+    "sha256": "22a8adc2d61acebac7ef07db461fcb398f3de753bf598a8f273f5216fc5719ed",
+    "parts": []
+  },
+  "processed/DB4_pairs.csv": {
+    "size": 262484781,
+    "sha256": "41ee5af082f90814d3b0bbf4b41720373dcff18e911e5bbe4e5a8360c95920e4",
+    "parts": [
+      "packs/DB4_pairs.csv/000.gz",
+      "packs/DB4_pairs.csv/001.gz",
+      "packs/DB4_pairs.csv/002.gz",
+      "packs/DB4_pairs.csv/003.gz",
+      "packs/DB4_pairs.csv/004.gz",
+      "packs/DB4_pairs.csv/005.gz",
+      "packs/DB4_pairs.csv/006.gz",
+      "packs/DB4_pairs.csv/007.gz"
+    ]
+  },
+  "processed/db_mapping.json": {
+    "size": 1080820538,
+    "sha256": "92a938094967b69a33973bc263f9add2c5c55b86cef7cfb2eedeba9bd1c23361",
+    "parts": [
+      "packs/db_mapping.json/000.gz",
+      "packs/db_mapping.json/001.gz",
+      "packs/db_mapping.json/002.gz",
+      "packs/db_mapping.json/003.gz",
+      "packs/db_mapping.json/004.gz",
+      "packs/db_mapping.json/005.gz",
+      "packs/db_mapping.json/006.gz",
+      "packs/db_mapping.json/007.gz",
+      "packs/db_mapping.json/008.gz",
+      "packs/db_mapping.json/009.gz",
+      "packs/db_mapping.json/010.gz",
+      "packs/db_mapping.json/011.gz",
+      "packs/db_mapping.json/012.gz",
+      "packs/db_mapping.json/013.gz",
+      "packs/db_mapping.json/014.gz",
+      "packs/db_mapping.json/015.gz",
+      "packs/db_mapping.json/016.gz",
+      "packs/db_mapping.json/017.gz",
+      "packs/db_mapping.json/018.gz",
+      "packs/db_mapping.json/019.gz",
+      "packs/db_mapping.json/020.gz",
+      "packs/db_mapping.json/021.gz",
+      "packs/db_mapping.json/022.gz",
+      "packs/db_mapping.json/023.gz",
+      "packs/db_mapping.json/024.gz",
+      "packs/db_mapping.json/025.gz",
+      "packs/db_mapping.json/026.gz",
+      "packs/db_mapping.json/027.gz",
+      "packs/db_mapping.json/028.gz",
+      "packs/db_mapping.json/029.gz",
+      "packs/db_mapping.json/030.gz",
+      "packs/db_mapping.json/031.gz",
+      "packs/db_mapping.json/032.gz"
+    ]
+  },
+  "processed/documents_keywords.jsonl": {
+    "size": 505688756,
+    "sha256": "eceef28b99d57c5906f305694faea96c9cd3a2d84f29a77673b3b5dd9e370368",
+    "parts": [
+      "packs/documents_keywords.jsonl/000.gz",
+      "packs/documents_keywords.jsonl/001.gz",
+      "packs/documents_keywords.jsonl/002.gz",
+      "packs/documents_keywords.jsonl/003.gz",
+      "packs/documents_keywords.jsonl/004.gz",
+      "packs/documents_keywords.jsonl/005.gz",
+      "packs/documents_keywords.jsonl/006.gz",
+      "packs/documents_keywords.jsonl/007.gz",
+      "packs/documents_keywords.jsonl/008.gz",
+      "packs/documents_keywords.jsonl/009.gz",
+      "packs/documents_keywords.jsonl/010.gz",
+      "packs/documents_keywords.jsonl/011.gz",
+      "packs/documents_keywords.jsonl/012.gz",
+      "packs/documents_keywords.jsonl/013.gz",
+      "packs/documents_keywords.jsonl/014.gz",
+      "packs/documents_keywords.jsonl/015.gz"
+    ]
+  },
+  "processed/Enron_pairs.csv": {
+    "size": 1219305125,
+    "sha256": "c8cdcb3002beceec14d754a441fcf907cf5348b22adc4744ebfdd16350cdab5b",
+    "parts": [
+      "packs/Enron_pairs.csv/000.gz",
+      "packs/Enron_pairs.csv/001.gz",
+      "packs/Enron_pairs.csv/002.gz",
+      "packs/Enron_pairs.csv/003.gz",
+      "packs/Enron_pairs.csv/004.gz",
+      "packs/Enron_pairs.csv/005.gz",
+      "packs/Enron_pairs.csv/006.gz",
+      "packs/Enron_pairs.csv/007.gz",
+      "packs/Enron_pairs.csv/008.gz",
+      "packs/Enron_pairs.csv/009.gz",
+      "packs/Enron_pairs.csv/010.gz",
+      "packs/Enron_pairs.csv/011.gz",
+      "packs/Enron_pairs.csv/012.gz",
+      "packs/Enron_pairs.csv/013.gz",
+      "packs/Enron_pairs.csv/014.gz",
+      "packs/Enron_pairs.csv/015.gz",
+      "packs/Enron_pairs.csv/016.gz",
+      "packs/Enron_pairs.csv/017.gz",
+      "packs/Enron_pairs.csv/018.gz",
+      "packs/Enron_pairs.csv/019.gz",
+      "packs/Enron_pairs.csv/020.gz",
+      "packs/Enron_pairs.csv/021.gz",
+      "packs/Enron_pairs.csv/022.gz",
+      "packs/Enron_pairs.csv/023.gz",
+      "packs/Enron_pairs.csv/024.gz",
+      "packs/Enron_pairs.csv/025.gz",
+      "packs/Enron_pairs.csv/026.gz",
+      "packs/Enron_pairs.csv/027.gz",
+      "packs/Enron_pairs.csv/028.gz",
+      "packs/Enron_pairs.csv/029.gz",
+      "packs/Enron_pairs.csv/030.gz",
+      "packs/Enron_pairs.csv/031.gz",
+      "packs/Enron_pairs.csv/032.gz",
+      "packs/Enron_pairs.csv/033.gz",
+      "packs/Enron_pairs.csv/034.gz",
+      "packs/Enron_pairs.csv/035.gz",
+      "packs/Enron_pairs.csv/036.gz"
+    ]
+  },
+  "processed/search_controlled/DB3_search_fig5_fig6_manifest.json": {
+    "size": 2410,
+    "sha256": "be45485e19575a8f6bcb5d39c8a7c4053e7d8027a060bceaa50820c3ab284bc8",
+    "parts": []
+  },
+  "processed/search_controlled/DB3_search_fig5_fig6_pairs.csv": {
+    "size": 24698191,
+    "sha256": "b9b9a2923bbe3cdb1fd641c309b09db243c8b06d8292ca3e2dfb75d23e230192",
+    "parts": []
+  }
+}
