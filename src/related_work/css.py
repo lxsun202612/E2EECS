@@ -72,7 +72,6 @@ class CSSSessionRecord:
     SID: bytes
     PW_blinded: int
     U_prime: int
-    authenticated: bool = False
 
 
 @dataclass
@@ -80,8 +79,8 @@ class CSSServerState:
     """CSS cloud-server registration and session tables."""
 
     AR: Dict[str, CSSAccountRecord] = field(default_factory=dict)
-    SR: Dict[bytes, CSSSessionRecord] = field(default_factory=dict)
-    active_session_id: Optional[bytes] = None
+    SR: Dict[bytes, str] = field(default_factory=dict)
+    pending: Optional[CSSSessionRecord] = None
 
 
 @dataclass(frozen=True)
@@ -329,6 +328,7 @@ def prf_key_rec_server_step(
 ) -> CSSRecoveryResponse:
     """Apply the server-held exponent and create a fresh CSS session."""
 
+    server.pending = None
     try:
         account = server.AR[request.aid]
     except KeyError as exc:
@@ -347,8 +347,7 @@ def prf_key_rec_server_step(
         PW_blinded=request.PW_blinded,
         U_prime=U_prime,
     )
-    server.SR[SID] = session
-    server.active_session_id = SID
+    server.pending = session
     return CSSRecoveryResponse(SID=SID, U_prime=U_prime)
 
 
@@ -361,6 +360,8 @@ def prf_key_rec_user_finish(
 
     if user.blinding_scalar is None or user.PW_blinded is None:
         raise RuntimeError("CSS recovery was not started by the user.")
+    if not isinstance(response.SID, bytes) or len(response.SID) != pp.session_identifier_length_bytes:
+        raise ValueError("invalid server session identifier")
     if not is_group_member(response.U_prime, pp.params):
         raise ValueError("invalid server group element")
     r_inverse = scalar_inv(user.blinding_scalar, pp.params)
@@ -399,10 +400,9 @@ def key_generate_server_step(
 ) -> CSSKeyGenerateResponse:
     """Verify T1, update SR, and return the encrypted master key."""
 
-    if server.active_session_id is None:
+    session, server.pending = server.pending, None
+    if session is None:
         raise RuntimeError("CSS server has no active recovery session.")
-    session = server.SR[server.active_session_id]
-    server.active_session_id = None
     account = server.AR[session.aid]
     transcript = key_generate_transcript(
         session.aid,
@@ -413,7 +413,7 @@ def key_generate_server_step(
     )
     if not css_mac_verify(account.Kmac, transcript, request.T1, pp):
         raise ValueError("CSS T1 verification failed.")
-    session.authenticated = True
+    server.SR[session.SID] = session.aid
     return CSSKeyGenerateResponse(Cmk=account.Cmk, Nmk=account.Nmk)
 
 

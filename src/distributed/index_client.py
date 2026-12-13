@@ -1,9 +1,9 @@
 """Build on the PC, publish encrypted entries, then search on the SSH peer."""
-import hmac
 from itertools import islice
 from time import perf_counter_ns
 
-from src.common.search_key import keyword_envelope_key
+from src.phase4_data_retrieval.keyword_search import keyword_request, search_output
+from src.phase4_data_retrieval.file_decrypt import file_decrypt
 from src.common import crypto_primitives as crypto
 from src.common.serialization import byte_size
 from src.benchmark.communication import accounting_clock, measure_payload_bytes
@@ -38,7 +38,7 @@ class IndexClient:
             return self._build_guo(mapping)
         start = perf_counter_ns()
         if self.scheme == "Ours":
-            result = build_enc_index(self.user, self, self.params, mapping, opaque_aad=True)
+            result = build_enc_index(self.user, self, self.params, mapping)
         else:
             result = self.adapter.encrypt_database(mapping)
             self.tables = self.adapter.EIinx, self.adapter.EFinx
@@ -80,7 +80,6 @@ class IndexClient:
 
         for identifier in sorted(documents):
             message = adapter._update_add_document(identifier, documents.pop(identifier))
-            del adapter.document_keywords[identifier]
             size = measure_payload_bytes(message)
             logical += size
             pending += size
@@ -92,13 +91,22 @@ class IndexClient:
         return dict(client_build_ns=perf_counter_ns()-started-upload, upload_wall_ns=upload,
                     server_storage_ns=storage, logical_build_bytes=logical)
 
+    def retrieve(self, keyword):
+        """Complete Phase 4, including ownership checks, result MAC and file decryption."""
+        if self.scheme != "Ours":
+            raise ValueError("file retrieval requires E2EECS")
+        request = keyword_request(self.user, self.params, keyword)
+        response = self.channel.call("retrieve", request=request)
+        result = search_output(self.user, keyword, request, response)
+        with self.channel.metrics.timed("FileDecrypt", "User"):
+            return file_decrypt(self.user, self.params, result)
+
     def search(self, keyword):
+        """Benchmark only the encrypted index lookup and result check."""
         start = perf_counter_ns()
         if self.scheme == "Ours":
             state = self.user.state
-            keys = {name: crypto.prf(state.master_key, (prefix, keyword), self.params)
-                    for name, prefix in (("K1", "1"), ("K2", "2"))}
-            token = crypto.enc_encrypt(keyword_envelope_key(state.session_key, self.params), keys, self.params, (state.aid, state.sid, "search-keys"))
+            token = keyword_request(self.user, self.params, keyword)
         elif self.scheme == "Guo2024":
             terms = [keyword] if isinstance(keyword, str) else list(dict.fromkeys(keyword))
             if not terms:
@@ -125,23 +133,7 @@ class IndexClient:
         elif self.scheme == "Guo2024":
             ids = self.adapter.verify_query(keyword, rest, response)
         else:
-            if not response["ciphertexts"]:
-                raise ValueError("empty response for a known index head")
-            verified = self.scheme == "Jianding2025"
-            expected = self.adapter.DI_mac[keyword] if verified else None
-            active = {}
-            for cipher in response["ciphertexts"]:
-                if verified and not hmac.compare_digest(self.adapter._chain_mac(keys["enc_key"], cipher), expected):
-                    raise ValueError("incorrect Jianding chain")
-                payload = self.adapter._decrypt_payload(keys["enc_key"], cipher)
-                expected = payload.get("h")
-                if payload["op"] not in {"ins", "del"}:
-                    raise ValueError("unknown encrypted update")
-                # The chain runs newest first; only the newest update wins.
-                active.setdefault(payload["value"], payload["op"] == "ins")
-            if verified and expected != self.adapter.fixed_mac:
-                raise ValueError("truncated Jianding chain")
-            ids = [identifier for identifier, present in active.items() if present]
+            ids = self.adapter.decrypt_chain(keyword, keys, response["ciphertexts"])
         ids = sorted(set(ids))
         client_ns = token_ns + perf_counter_ns() - start
         return ids, dict(client_search_ns=client_ns, server_search_ns=self.channel.events[-1]["server_service_ns"],

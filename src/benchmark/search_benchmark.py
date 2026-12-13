@@ -27,17 +27,12 @@ from src.benchmark.search_query_analysis import (
     normalize_dataset_name,
     normalize_dataset_names,
 )
-from src.common.search_key import keyword_envelope_key
-from src.common.crypto_primitives import enc_decrypt, enc_encrypt, mac_verify, prf
-from src.common.serialization import from_bytes, to_bytes
-from src.phase4_data_retrieval.keyword_search import (
-    _decrypt_index_payload,
-    _recover_identifiers_from_large_set,
-    _strip_padding,
-)
+from src.common.crypto_primitives import mac_verify
+from src.common.serialization import to_bytes
+from src.phase4_data_retrieval.keyword_search import keyword_request, search_local_index
 from src.related_work.base import SchemeOperationResult, SearchableEncryptionScheme
 from src.related_work.guo2024 import Guo2024Scheme
-from src.related_work.hexie2025 import Hexie2025Scheme, _hash_label, _mask, _xor_bytes
+from src.related_work.hexie2025 import Hexie2025Scheme, walk_chain
 from src.related_work.jianding2025 import Jianding2025Scheme
 from src.related_work.ours_e2eecs import OursE2EECSScheme
 
@@ -271,7 +266,7 @@ def _disable_internal_communication_accounting(
 
     if isinstance(scheme, OursE2EECSScheme):
         return []
-    module = importlib.import_module(scheme.__class__.__module__)
+    module = importlib.import_module(scheme.search.__module__)
     patches: List[Tuple[object, str, object]] = []
     for name in ("sum_payloads_bytes", "measure_payload_bytes"):
         if hasattr(module, name):
@@ -302,54 +297,8 @@ def _ours_index_only_search(
     if user.state.sid is None or user.state.k_verify is None:
         raise ValueError("Ours search session or verification key is missing.")
 
-    aid = user.state.aid
-    sid = user.state.sid
-    k1 = prf(user.state.master_key, ("1", keyword), params)
-    k2 = prf(user.state.master_key, ("2", keyword), params)
-    keyword_token = enc_encrypt(
-        key=keyword_envelope_key(user.state.session_key, params),
-        plaintext_obj={"K1": k1, "K2": k2},
-        params=params,
-        aad=(aid, sid, keyword, "search-keys"),
-    )
-    request_payload = {"AID": aid, "KC": keyword_token}
-
-    session = server.get_session_key(aid)
-    token_payload = from_bytes(
-        enc_decrypt(
-            key=keyword_envelope_key(session["SK"], params),
-            ciphertext_obj=keyword_token,
-            params=params,
-            aad=(aid, sid, keyword, "search-keys"),
-        )
-    )
-    k1_server = token_payload["K1"]
-    k2_server = token_payload["K2"]
-    label_key = prf(k1_server, 0, params).hex()
-    encrypted_index = server.get_encrypted_index()
-    dictionary = encrypted_index["D"]
-    array = encrypted_index["A"]
-    if label_key not in dictionary:
-        raise KeyError(f"keyword not found in encrypted dictionary: {keyword}")
-
-    entry = dictionary[label_key]
-    if entry["kind"] == "small":
-        result_identifiers = _strip_padding(
-            _decrypt_index_payload(k2_server, entry["ciphertext"], params, (keyword, "small-set"))
-        )
-    elif entry["kind"] == "large":
-        result_identifiers = _recover_identifiers_from_large_set(
-            keyword,
-            k2_server,
-            params,
-            entry["ciphertext"],
-            array,
-        )
-    else:
-        raise ValueError(f"unsupported dictionary entry kind: {entry['kind']}")
-
-    result_identifiers = sorted(set(result_identifiers))
-    verification_tag = entry["tag"]
+    request_payload = keyword_request(user, params, keyword)
+    result_identifiers, verification_tag = search_local_index(user, server, params, request_payload)
     if not mac_verify(user.state.k_verify, result_identifiers, verification_tag, params):
         raise ValueError("Ours search result verification failed.")
 
@@ -390,16 +339,7 @@ def _hexie_search_payloads(
             "state": latest_state,
         }
     }
-    current = latest_state
-    encrypted_results: List[Dict[str, Any]] = []
-    while current != scheme.fixed_secret:
-        label = _hash_label(current)
-        entry = scheme.EIinx[label]
-        encrypted_results.append(entry["ciphertext"])
-        current = _xor_bytes(
-            entry["masked_prev"],
-            _mask(keys["mask_key"], current, scheme.key_length_bytes),
-        )
+    encrypted_results = walk_chain(scheme.EIinx, request_payload["trapdoor"])
     return request_payload, {"results": encrypted_results}, None
 
 

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Dict, List
 
-from src.common.crypto_primitives import mac_tag, mac_verify, senc_decrypt
+from src.common.crypto_primitives import mac_verify, senc_decrypt
 from src.common.parameters import E2EECSParameters
 from src.entities.user import User
 from src.phase4_data_retrieval.keyword_search import KeywordSearchOutput
@@ -39,11 +39,10 @@ def file_decrypt(
     result_identifiers = sorted(set(search_output.result_identifiers))
     verification_tag = search_output.verification_tag
 
-    expected_tag = mac_tag(k_verify, result_identifiers, params)
+    if search_output.aid != aid or search_output.sid != user.state.sid:
+        raise ValueError("search response belongs to another account or session")
     if not mac_verify(k_verify, result_identifiers, verification_tag, params):
         raise ValueError("search result verification failed.")
-    if expected_tag != verification_tag:
-        raise ValueError("search result verification tag mismatch.")
 
     decrypted_files: Dict[str, bytes] = {}
     for identifier in result_identifiers:

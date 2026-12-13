@@ -89,7 +89,7 @@ class Vault:
         self.metrics.add_elapsed_ns("KeyGenerate", "User", elapsed + perf_counter_ns() - start)
 
     def store_uploaded_file(self, aid, sid, identifier, n_fk, n_f, c_fk, c_f):
-        self.call("upload", identifier=identifier, record={"Nfk": n_fk, "Nf": n_f, "Cfk": c_fk, "Cf": c_f})
+        self.call("upload", sid=sid, identifier=identifier, record={"Nfk": n_fk, "Nf": n_f, "Cfk": c_fk, "Cf": c_f})
 
     def upload(self, user, identifier, content):
         file_upload(user, self, self.params, identifier, content, metrics=self.metrics)

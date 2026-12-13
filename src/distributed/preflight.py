@@ -58,10 +58,10 @@ def business_roundtrip(open_channel, aid, password, data):
         if fresh.state.master_key != expected_master:
             raise ValueError("fresh-session recovery mismatch")
         channel.call("index_restore")
-        ids, _ = IndexClient("Ours",channel,fresh).search(keyword)
-        if ids != [aid]:
+        result = IndexClient("Ours", channel, fresh).retrieve(keyword)
+        if not result.verified or result.result_identifiers != [aid]:
             raise ValueError("authenticated search did not return the uploaded file")
-        recovered = channel.download(fresh,ids[0])
+        recovered = result.decrypted_files[aid]
         if recovered != data:
             raise ValueError("business document mismatch")
         return dict(recovered_bytes=len(recovered), recovered_sha256=hashlib.sha256(recovered).hexdigest(),

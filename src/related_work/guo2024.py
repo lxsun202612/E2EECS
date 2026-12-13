@@ -27,12 +27,7 @@ def _xor_bytes(a: bytes, b: bytes) -> bytes:
 
 
 class Guo2024Scheme(SearchableEncryptionScheme):
-    """Base Guo2024 adapter with single-keyword search verification.
-
-    This local reproduction implements insert-only initial index construction
-    and single-keyword search with XOR-aggregated verification tags. It does not
-    implement the backward-private extension or full conjunctive-query benchmark.
-    """
+    """Base Guo scheme, Algorithms 1-4; not the backward-private extension."""
 
     name = "Guo2024"
     scheme_name = "Guo2024"
@@ -47,7 +42,6 @@ class Guo2024Scheme(SearchableEncryptionScheme):
         self.T_i: Dict[str, Dict[str, Any]] = {}
         self.T_f: Dict[str, Dict[str, Any]] = {}
         self.EDBcache: Dict[str, Dict[str, Any]] = {}
-        self.document_keywords: Dict[str, Set[str]] = {}
         self.communication_by_module: Dict[str, int] = {}
         self.is_setup = False
         self.is_keygen = False
@@ -66,7 +60,6 @@ class Guo2024Scheme(SearchableEncryptionScheme):
         self.T_i = {}
         self.T_f = {}
         self.EDBcache = {}
-        self.document_keywords = {}
 
     def _prf(self, key: bytes, data: Any, out_len: int) -> bytes:
         if not key:
@@ -130,7 +123,7 @@ class Guo2024Scheme(SearchableEncryptionScheme):
             length = int(payload_obj["length"])
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError("payload_obj must contain ciphertext and length.") from exc
-        if not isinstance(ciphertext, bytes):
+        if not isinstance(ciphertext, bytes) or length != len(ciphertext):
             raise ValueError("payload_obj ciphertext must be bytes.")
         mask = self._h2(k_vw, counter, length)
         return self._decode_payload(_xor_bytes(ciphertext, mask))
@@ -176,6 +169,20 @@ class Guo2024Scheme(SearchableEncryptionScheme):
         return {identifier: set(document_keywords[identifier]) for identifier in sorted(document_keywords)}
 
     def _update_add_document(self, identifier: str, keywords: Set[str]) -> Dict[str, Any]:
+        return self.update_document(identifier, keywords, "add")
+
+    def update_document(self, identifier: str, keywords: Set[str], op: str) -> Dict[str, Any]:
+        """Algorithm 2. Supply the original keyword set on deletion; IDs are unique."""
+        self._require_keygen()
+        keywords = set(keywords)
+        if op not in {"add", "del"} or not identifier or not keywords:
+            raise ValueError("invalid Guo document update")
+        if op == "add" and identifier in self.T_f:
+            raise ValueError("use a fresh document identifier")
+        if op == "del" and (identifier not in self.T_f or any(
+                word not in self.Dict or not self.Dict[word]["valcnt"] for word in keywords)):
+            raise ValueError("unknown document or keyword")
+        ran_id = _random_bytes(self.key_length_bytes)
         inverted_entries: List[Dict[str, Any]] = []
         keyword_tokens: List[bytes] = []
 
@@ -188,10 +195,10 @@ class Guo2024Scheme(SearchableEncryptionScheme):
             old_lcnt = state["lcnt"]
             old_valcnt = state["valcnt"]
             new_lcnt = old_lcnt + 1
-            new_valcnt = old_valcnt + 1
+            new_valcnt = old_valcnt + (1 if op == "add" else -1)
             k_vw = self._f1(keyword, version)
             tag = self._h1(k_vw, new_lcnt)
-            data = self._make_masked_payload(k_vw, new_lcnt, {"op": "add", "id": identifier})
+            data = self._make_masked_payload(k_vw, new_lcnt, {"op": op, "id": identifier})
             vt = _xor_bytes(
                 _xor_bytes(self._f3(keyword, old_lcnt), self._f3(keyword, new_lcnt)),
                 self._f3(identifier),
@@ -203,10 +210,12 @@ class Guo2024Scheme(SearchableEncryptionScheme):
             }
             self.T_i[tag] = entry
             self.Dict[keyword] = {"v": version, "lcnt": new_lcnt, "valcnt": new_valcnt}
-            keyword_tokens.append(self._f2(keyword))
+            if op == "add":
+                keyword_tokens.append(self._f2(keyword))
             inverted_entries.append(entry)
 
-        ran_id = _random_bytes(self.key_length_bytes)
+        if op == "del":
+            return {"A1": inverted_entries, "A2": None}
         forward_data = mask_forward(self._f2(identifier), puncture(ran_id, keyword_tokens))
         forward_entry = {
             "id": identifier,
@@ -214,7 +223,6 @@ class Guo2024Scheme(SearchableEncryptionScheme):
             "vt": self._f3(identifier, forward_data),
         }
         self.T_f[identifier] = forward_entry
-        self.document_keywords[identifier] = set(keywords)
         return {"A1": inverted_entries, "A2": forward_entry}
 
     def encrypt_database(
@@ -235,7 +243,7 @@ class Guo2024Scheme(SearchableEncryptionScheme):
 
         self._reset_index_state()
         document_keywords = self._db_mapping_to_document_keywords(db_mapping)
-        messages: List[Dict[str, Any]] = []
+        communication_bytes = 0
         pending_progress = 0
 
         def report_progress(count: int) -> None:
@@ -248,13 +256,13 @@ class Guo2024Scheme(SearchableEncryptionScheme):
                 pending_progress = 0
 
         for identifier in sorted(document_keywords):
-            messages.append(self._update_add_document(identifier, document_keywords[identifier]))
+            message = self._update_add_document(identifier, document_keywords[identifier])
+            communication_bytes += sum_payloads_bytes([message])
             report_progress(len(document_keywords[identifier]))
 
         if progress_callback is not None and pending_progress:
             progress_callback(pending_progress)
 
-        communication_bytes = sum_payloads_bytes(messages)
         self.communication_by_module["IndexBuild"] = self.communication_by_module.get("IndexBuild", 0) + communication_bytes
         number_of_pairs = sum(len(set(identifiers)) for identifiers in db_mapping.values())
         return SchemeOperationResult(
@@ -360,7 +368,7 @@ class Guo2024Scheme(SearchableEncryptionScheme):
         return result
 
     def search(self, keyword: str, result_size_hint: Optional[int] = None) -> SchemeOperationResult:
-        """Run single-keyword search and verify XOR-aggregated tags."""
+        """Search the least frequent term and authenticate candidates before filtering."""
 
         self._require_keygen()
         terms = [keyword] if isinstance(keyword, str) else list(dict.fromkeys(keyword))

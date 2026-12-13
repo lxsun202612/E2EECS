@@ -1,12 +1,8 @@
 """SSH-scoped, disk-backed index for an insert-only benchmark round."""
-from src.common.search_key import keyword_envelope_key
-from src.common import crypto_primitives as crypto
 from src.common.serialization import from_bytes, to_bytes
-from src.phase4_data_retrieval.keyword_search import (
-    _decrypt_index_payload, _recover_identifiers_from_large_set, _strip_padding,
-)
+from src.phase4_data_retrieval.keyword_search import lookup_index
 from src.related_work.guo2024 import Guo2024Scheme
-from src.related_work.hexie2025 import _hash_label, _mask, _xor_bytes
+from src.related_work.hexie2025 import walk_chain
 
 
 class Entries:
@@ -100,16 +96,8 @@ class IndexService:
             if not self.session:
                 raise ValueError("session required")
             aid, sid, params, sk = self.session
-            keys = from_bytes(crypto.enc_decrypt(keyword_envelope_key(sk, params), token, params, (aid, sid, "search-keys")))
-            label = crypto.prf(keys["K1"], 0, params).hex()
-            entry = entries[label]
-            if entry["kind"] == "small":
-                ids = _strip_padding(_decrypt_index_payload(keys["K2"], entry["ciphertext"], params,
-                                                           (label, "small-set")))
-            else:
-                ids = _recover_identifiers_from_large_set(label, keys["K2"], params,
-                                                          entry["ciphertext"], Entries(self.db, "forward"))
-            return {"ids": sorted(set(ids)), "tag": entry["tag"]}
+            ids, tag = lookup_index(token, aid, sid, sk, params, entries, Entries(self.db, "forward"))
+            return {"ids": ids, "tag": tag}
         if scheme == "Guo2024":
             result, _, _ = Guo2024Scheme().lookup(
                 token, entries, Entries(self.db, "forward"), self.guo_cache
@@ -117,15 +105,4 @@ class IndexService:
             return result
         if scheme not in {"Hexie2025", "Jianding2025"}:
             raise ValueError("unknown scheme")
-        key, state = token["mask_key"], token["state"]
-        end = bytes([255]) * len(state)
-        values, visited = [], set()
-        while state != end:
-            label = _hash_label(state)
-            if label in visited:
-                raise ValueError("cycle in index")
-            visited.add(label)
-            entry = entries[label]
-            values.append(entry["ciphertext"])
-            state = _xor_bytes(entry["masked_prev"], _mask(key, state, len(state)))
-        return {"ciphertexts": values}
+        return {"ciphertexts": walk_chain(entries, token)}

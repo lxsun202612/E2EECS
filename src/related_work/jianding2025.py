@@ -6,22 +6,18 @@ import hmac
 
 from typing import Any, Callable, Dict, List, Optional, Set
 
-from src.benchmark.communication import measure_payload_bytes, sum_payloads_bytes
+from src.benchmark.communication import measure_payload_bytes
 from src.common.crypto_primitives import enc_decrypt, enc_encrypt
 from src.common.parameters import E2EECSParameters, make_parameters
 from src.common.serialization import from_bytes
 from src.related_work.base import SchemeOperationResult, SearchableEncryptionScheme
-from src.related_work.hexie2025 import _hash_label, _mask, _prf, _random_bytes, _split_index_keys, _xor_bytes
+from src.related_work.hexie2025 import _ChainOperations, _next_link, _prf, _random_bytes, _split_index_keys
 
 
-class Jianding2025Scheme(SearchableEncryptionScheme):
-    """Jianding adapter with chained-MAC-style result verification.
+class Jianding2025Scheme(_ChainOperations, SearchableEncryptionScheme):
+    """Section IV-B: authenticate both encrypted update chains."""
 
-    This is a local benchmark reproduction of the verified Jianding extension.
-    It keeps Hexie's insert-only update-chain structure and adds a MAC chain for
-    integrity proofs. Delete, compaction, sharding, and multi-server execution
-    are intentionally outside this first implementation.
-    """
+    verifiable = True
 
     name = "Jianding2025"
     scheme_name = "Jianding2025"
@@ -110,15 +106,12 @@ class Jianding2025Scheme(SearchableEncryptionScheme):
             extra={"note": "Jianding uses local symmetric keys and chained verification state"},
         )
 
-    def _update_inverted(self, keyword: str, identifier: str, op: str = "ins", *, keys=None) -> Dict[str, Any]:
-        keys = keys or self._derive_index_keys(keyword, "inverted")
+    def _update_inverted(self, keyword: str, identifier: str, op: str = "ins") -> Dict[str, Any]:
+        keys = self._derive_index_keys(keyword, "inverted")
         prev_state = self.DI.get(keyword, self.fixed_secret)
         prev_mac = self.DI_mac.get(keyword, self.fixed_mac)
-        new_state = _random_bytes(self.key_length_bytes)
-        label = _hash_label(new_state)
-        state_mask = _mask(keys["mask_key"], new_state, self.key_length_bytes)
-        masked_prev_state = _xor_bytes(prev_state, state_mask)
         cipher = self._encrypt_payload(keys["enc_key"], {"op": op, "value": identifier, "h": prev_mac})
+        new_state, label, masked_prev_state = _next_link(prev_state, keys["mask_key"], self.EIinx)
         current_mac = self._chain_mac(keys["enc_key"], cipher)
         entry = {"label": label, "masked_prev": masked_prev_state, "ciphertext": cipher}
         self.EIinx[label] = entry
@@ -126,15 +119,12 @@ class Jianding2025Scheme(SearchableEncryptionScheme):
         self.DI_mac[keyword] = current_mac
         return entry
 
-    def _update_forward(self, identifier: str, keyword: str, op: str = "ins", *, keys=None) -> Dict[str, Any]:
-        keys = keys or self._derive_index_keys(identifier, "forward")
+    def _update_forward(self, identifier: str, keyword: str, op: str = "ins") -> Dict[str, Any]:
+        keys = self._derive_index_keys(identifier, "forward")
         prev_state = self.DF.get(identifier, self.fixed_secret)
         prev_mac = self.DF_mac.get(identifier, self.fixed_mac)
-        new_state = _random_bytes(self.key_length_bytes)
-        label = _hash_label(new_state)
-        state_mask = _mask(keys["mask_key"], new_state, self.key_length_bytes)
-        masked_prev_state = _xor_bytes(prev_state, state_mask)
         cipher = self._encrypt_payload(keys["enc_key"], {"op": op, "value": keyword, "h": prev_mac})
+        new_state, label, masked_prev_state = _next_link(prev_state, keys["mask_key"], self.EFinx)
         current_mac = self._chain_mac(keys["enc_key"], cipher)
         entry = {"label": label, "masked_prev": masked_prev_state, "ciphertext": cipher}
         self.EFinx[label] = entry
@@ -172,20 +162,13 @@ class Jianding2025Scheme(SearchableEncryptionScheme):
                 progress_callback(pending_progress)
                 pending_progress = 0
 
-        # Derive a key pair once per outer loop (Algorithms 2 and 3).
-        forward = {}
+        # Algorithm 7 takes one association per update, unlike Hexie's bulk loops.
         for keyword in sorted(db_mapping):
-            keys = self._derive_index_keys(keyword, "inverted")
             for identifier in sorted(set(db_mapping[keyword])):
-                inv_entry = self._update_inverted(keyword, identifier, keys=keys)
+                inv_entry, fwd_entry = self.update_pair(keyword, identifier, "ins")
                 communication_bytes += measure_payload_bytes({"EIinx": inv_entry})
-                forward.setdefault(identifier, []).append(keyword)
-                number_of_pairs += 1
-        for identifier, keywords in forward.items():
-            keys = self._derive_index_keys(identifier, "forward")
-            for keyword in keywords:
-                fwd_entry = self._update_forward(identifier, keyword, keys=keys)
                 communication_bytes += measure_payload_bytes({"EFinx": fwd_entry})
+                number_of_pairs += 1
                 report_progress(1)
 
         if progress_callback is not None and pending_progress:
@@ -205,12 +188,12 @@ class Jianding2025Scheme(SearchableEncryptionScheme):
                 "b": b,
                 "B": B,
                 "benchmark_scope": "insert-only index construction",
-                "delete_implemented": False,
-                "compaction_implemented": False,
+                "delete_implemented": True,
+                "compaction_implemented": True,
                 "paper_supports_backward_privacy": True,
                 "implemented_backward_privacy": False,
                 "paper_supports_empty_result_robustness": True,
-                "implemented_empty_result_robustness": False,
+                "implemented_empty_result_robustness": True,
                 "paper_uses_chained_mac": True,
                 "implemented_chained_mac": "local benchmark reproduction",
                 "full_search_path_verification": False,
@@ -219,83 +202,24 @@ class Jianding2025Scheme(SearchableEncryptionScheme):
             },
         )
 
-    def search(self, keyword: str, result_size_hint: Optional[int] = None) -> SchemeOperationResult:
-        """Search one keyword and verify the returned Jianding proof."""
-
-        self._require_keygen()
-        if keyword not in self.DI:
-            # The local dictionary already establishes absence; send no plaintext.
-            communication_bytes = 0
-            self.communication_by_module["Search"] = communication_bytes
-            return SchemeOperationResult(
-                module="Search",
-                elapsed_seconds=0,
-                communication_bytes=communication_bytes,
-                extra={
-                    "keyword": keyword,
-                    "result_count": 0,
-                    "encrypted_result_count": 0,
-                    "proof_entry_count": 0,
-                    "verified": False,
-                    "local_miss": True,
-                    "result_identifiers": [],
-                    "result_size_hint": result_size_hint,
-                },
-            )
-
-        keys = self._derive_index_keys(keyword, "inverted")
-        latest_state = self.DI[keyword]
-        latest_mac = self.DI_mac[keyword]
-        request_payload = {
-            "trapdoor": {
-                "mask_key": keys["mask_key"],
-                "state": latest_state,
-            }
-        }
-
-        current_state = latest_state
-        encrypted_results: List[Dict[str, Any]] = []
-        while current_state != self.fixed_secret:
-            label = _hash_label(current_state)
-            entry = self.EIinx[label]
-            encrypted_results.append(entry["ciphertext"])
-            if len(encrypted_results) > len(self.EIinx):
-                raise ValueError("cyclic Jianding chain")
-            mask = _mask(keys["mask_key"], current_state, self.key_length_bytes)
-            current_state = _xor_bytes(entry["masked_prev"], mask)
-
-        response_payload = {"results": encrypted_results}
-        expected_mac = latest_mac
+    def decrypt_chain(self, keyword, keys, ciphertexts, *, forward=False):
+        if not ciphertexts:
+            raise ValueError("empty response for a known index head")
+        expected_mac = (self.DF_mac if forward else self.DI_mac)[keyword]
         active = {}
-        for cipher in encrypted_results:
+        for cipher in ciphertexts:
             if not hmac.compare_digest(self._chain_mac(keys["enc_key"], cipher), expected_mac):
                 raise ValueError("Jianding ciphertext chain authentication failed")
             payload = self._decrypt_payload(keys["enc_key"], cipher)
             expected_mac = payload["h"]
             if payload["op"] not in {"ins", "del"}:
                 raise ValueError("unknown Jianding operation")
+            # Verify newest first; only the last operation on each value wins.
             active.setdefault(payload["value"], payload["op"] == "ins")
-        if expected_mac != self.fixed_mac:
+        if not hmac.compare_digest(expected_mac, self.fixed_mac):
             raise ValueError("incomplete Jianding ciphertext chain")
-
-        result_identifiers = sorted(value for value, present in active.items()
-                                    if present and value not in self.deleted_identifiers)
-        communication_bytes = sum_payloads_bytes([request_payload, response_payload])
-        self.communication_by_module["Search"] = communication_bytes
-        return SchemeOperationResult(
-            module="Search",
-            elapsed_seconds=0,
-            communication_bytes=communication_bytes,
-            extra={
-                "keyword": keyword,
-                "result_count": len(result_identifiers),
-                "encrypted_result_count": len(encrypted_results),
-                "proof_entry_count": len(encrypted_results),
-                "verified": True,
-                "result_identifiers": result_identifiers,
-                "result_size_hint": result_size_hint,
-            },
-        )
+        return sorted(value for value, present in active.items()
+                      if present and (forward or value not in self.deleted_identifiers))
 
     def communication_summary(self) -> Dict[str, int]:
         """Return accumulated communication costs by module."""

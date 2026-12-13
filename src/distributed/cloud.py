@@ -23,6 +23,7 @@ class CloudChannel:
         self.challenge = None
         self.account = None
         self.compute_ns = 0
+        self.css_sessions = {}
         self.css_session = None
         self.css_authenticated_state = None
         self.index = IndexService(database)
@@ -52,6 +53,8 @@ class CloudChannel:
     def begin(self, aid, profile, K1):
         self.account = self.challenge = None
         self.index.session = None
+        self.index.reset()
+        self.db.execute("DELETE FROM pending")
         params = make_parameters(profile)
         with self.computing():
             if not crypto.is_group_member(K1, params):
@@ -113,7 +116,8 @@ class CloudChannel:
                               (msg.aid, profile)).fetchone()
         if row is None:
             raise ValueError("unknown CSS account")
-        state = css.CSSServerState(AR={msg.aid: css.CSSAccountRecord(**from_bytes(row[0]))})
+        state = css.CSSServerState(AR={msg.aid: css.CSSAccountRecord(**from_bytes(row[0]))},
+                                   SR=self.css_sessions)
         with self.computing():
             answer = css.prf_key_rec_server_step(state, msg, pp)
         self.css_session = state, pp
@@ -130,8 +134,9 @@ class CloudChannel:
         self.css_authenticated_state = state
         return asdict(response)
 
-    def upload(self, identifier, record):
-        if self.account is None or set(record) != {"Nfk", "Cfk", "Nf", "Cf"}:
+    def upload(self, sid, identifier, record):
+        if (self.account is None or sid != self.sid or not identifier
+                or set(record) != {"Nfk", "Cfk", "Nf", "Cf"}):
             raise ValueError("unauthenticated or invalid file")
         inserted = self.db.execute(
             "INSERT INTO files VALUES(?,?,?) ON CONFLICT(identifier) DO NOTHING",
@@ -148,6 +153,16 @@ class CloudChannel:
         rows = self.db.execute("""SELECT f.identifier,m.created_utc FROM files f
             LEFT JOIN file_info m USING(aid,identifier) WHERE f.aid=? ORDER BY f.rowid""", (self.account,))
         return [{"id": name, "created": created} for name, created in rows]
+
+    def retrieve(self, request):
+        result = self.index.search("Ours", request)
+        keys, files = {}, {}
+        for identifier in result["ids"]:
+            record = self.download(identifier)  # Scoped to the authenticated owner.
+            keys[identifier] = {k: record[k] for k in ("Nfk", "Cfk")}
+            files[identifier] = {k: record[k] for k in ("Nf", "Cf")}
+        return {"FIDs": result["ids"], "T_prime": result["tag"],
+                "file_key_records": keys, "file_records": files}
 
     def download(self, identifier):
         if self.account is None:
@@ -168,7 +183,7 @@ def serve():
         from src.distributed.bulk_cloud import BulkCloud
         bulk = BulkCloud(channel)
         actions = {name: getattr(channel, name) for name in (
-            "register", "begin", "finish", "upload", "download", "file_catalog", "css_register", "css_start", "css_finish"
+            "register", "begin", "finish", "upload", "download", "retrieve", "file_catalog", "css_register", "css_start", "css_finish"
         )}
         actions.update(bulk_begin=bulk.begin,bulk_files=bulk.files,bulk_read=bulk.read_files,
                        bulk_postings=bulk.postings,bulk_commit=bulk.commit)

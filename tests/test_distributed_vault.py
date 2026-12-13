@@ -62,6 +62,8 @@ class VaultTest(unittest.TestCase):
                             if profile != 128:
                                 with self.assertRaisesRegex(FileExistsError, "file_id_in_use"):
                                     vault.upload(user, "fixture-128.bin", content)
+                            with self.assertRaisesRegex(ValueError, "rejected upload"):
+                                vault.store_uploaded_file(aid, "wrong-sid", identifier, b"", b"", b"", b"")
                             vault.upload(user, identifier, content)
                         with channel(params) as vault:
                             with self.assertRaises(ValueError):
@@ -82,6 +84,8 @@ class VaultTest(unittest.TestCase):
                                 if scheme == "Guo2024":
                                     self.assertEqual(index.search(["invoice", "paid"])[0], ["0"])
                                 if scheme == "Ours":
+                                    with self.assertRaisesRegex(ValueError, "rejected retrieve"):
+                                        index.retrieve("paid")  # Indexed but not uploaded.
                                     vault.call("index_publish")
                                 for keyword, expected in mapping.items():
                                     ids, costs = index.search(keyword)
