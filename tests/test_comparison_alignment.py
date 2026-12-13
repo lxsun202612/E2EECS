@@ -21,6 +21,34 @@ def initialized(cls):
 
 
 class ComparisonAlignment(unittest.TestCase):
+    def test_css_challenge_is_single_use(self):
+        pp = css.setup(128)
+        user, server = css.fresh_states()
+        css.account_register(user, server, pp)
+        css.prf_key_rec(user, server, pp)
+        req = css.key_generate_user_start(user, pp)
+        css.key_generate_server_step(server, req, pp)
+        with self.assertRaisesRegex(RuntimeError, "no active"):
+            css.key_generate_server_step(server, req, pp)
+
+    def test_legacy_runner_uses_active_schemes(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from src.benchmark.experiment_config import ExperimentConfig
+        from src.benchmark.scheme_runner import get_scheme_registry, run_build_index_benchmark
+
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            stats = root / "dataset_statistics.csv"
+            stats.write_text("Database,n,m,N\nDB1,2,1,2\nEnron,2,1,2\n", encoding="utf-8")
+            (root / "DB1_pairs.csv").write_text("keyword,identifier\na,1\na,2\n", encoding="utf-8")
+            config = ExperimentConfig(dataset_statistics_path=stats, security_parameters=[128],
+                                      repetitions=1, warmup_rounds=0)
+            rows = run_build_index_benchmark(config)
+            self.assertNotIn("Chen2026", get_scheme_registry())
+            self.assertCountEqual([row.scheme for row in rows], config.scheme_names)
+            self.assertTrue(all(row.communication_bytes > 0 for row in rows))
+
     def test_css_retries_session_collision(self):
         pp = css.setup(128)
         user, server = css.fresh_states()

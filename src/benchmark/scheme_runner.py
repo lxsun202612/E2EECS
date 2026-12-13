@@ -9,26 +9,14 @@ from pathlib import Path
 from typing import Dict, List, Type
 
 from src.benchmark.experiment_config import ExperimentConfig
-from src.related_work import (
-    BenchmarkDataset,
-    BenchmarkResult,
-    ComparableScheme,
-    Guo2024Scheme,
-    Hexie2025Scheme,
-    Jianding2025Scheme,
-    OursE2EECSScheme,
-)
+from src.benchmark.comparison_benchmark import get_available_schemes, run_index_build_comparison
+from src.related_work import BenchmarkDataset, BenchmarkResult, SearchableEncryptionScheme
 
 
-def get_scheme_registry() -> Dict[str, Type[ComparableScheme]]:
+def get_scheme_registry() -> Dict[str, Type[SearchableEncryptionScheme]]:
     """Return the scheme classes supported by the shared benchmark runner."""
 
-    return {
-        "Guo2024": Guo2024Scheme,
-        "Hexie2025": Hexie2025Scheme,
-        "Jianding2025": Jianding2025Scheme,
-        "Ours": OursE2EECSScheme,
-    }
+    return get_available_schemes()
 
 
 def load_dataset_statistics(path: Path) -> List[BenchmarkDataset]:
@@ -61,28 +49,23 @@ def load_dataset_statistics(path: Path) -> List[BenchmarkDataset]:
 def run_build_index_benchmark(config: ExperimentConfig) -> List[BenchmarkResult]:
     """Run build-index benchmarks for implemented schemes without auto-executing."""
 
-    registry = get_scheme_registry()
     datasets = load_dataset_statistics(config.dataset_statistics_path)
     results: List[BenchmarkResult] = []
-
-    for scheme_name in config.scheme_names:
-        scheme_cls = registry.get(scheme_name)
-        if scheme_cls is None:
-            print(f"warning: scheme '{scheme_name}' is not registered; skipping.")
+    for dataset in datasets:
+        # Full Enron needs explicit opt-in via the main comparison driver.
+        if dataset.name.lower() in {"enron", "full"}:
             continue
-
-        for security_parameter in config.security_parameters:
-            scheme = scheme_cls()
-            try:
-                scheme.setup(security_parameter)
-            except NotImplementedError as exc:
-                print(f"not implemented: {scheme_name}.setup({security_parameter}) skipped: {exc}")
-
-            for dataset in datasets:
-                try:
-                    results.append(scheme.build_index(dataset))
-                except NotImplementedError as exc:
-                    print(f"not implemented: {scheme_name}.build_index({dataset.name}) skipped: {exc}")
+        for profile in config.security_parameters:
+            rows = run_index_build_comparison(
+                config.scheme_names, [dataset.name], config.dataset_statistics_path.parent,
+                security_parameter=profile, max_pairs=dataset.n_pairs,
+                repetitions=config.repetitions, warmup_rounds=config.warmup_rounds,
+            )
+            for row in rows:
+                results.append(BenchmarkResult(
+                    row.scheme, row.module, row.dataset, row.security_parameter,
+                    row.elapsed_seconds, row.communication_bytes, row.extra,
+                ))
 
     return results
 

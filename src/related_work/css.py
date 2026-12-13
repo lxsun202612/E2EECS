@@ -402,6 +402,7 @@ def key_generate_server_step(
     if server.active_session_id is None:
         raise RuntimeError("CSS server has no active recovery session.")
     session = server.SR[server.active_session_id]
+    server.active_session_id = None
     account = server.AR[session.aid]
     transcript = key_generate_transcript(
         session.aid,
